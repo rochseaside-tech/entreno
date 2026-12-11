@@ -77,10 +77,25 @@ export function rirObjetivo(ejercicio) {
 
 // ---------------------------------------------------------------- progresión
 
+// La misma serie guardada dos veces (el fallo del doble toque del 2 dic 2026): misma
+// sesión, mismo ejercicio en la misma posición, mismo número de serie y lado. Se queda
+// la última guardada. Las series viejas sin número no se tocan.
+export function sinDuplicadas(series) {
+  const vistas = new Map();
+  const sueltas = [];
+  for (const s of series) {
+    if (s.indice === undefined || s.indice === null) { sueltas.push(s); continue; }
+    const k = `${s.sesionId}|${s.item ?? ''}|${s.ejercicioId}|${s.calent ? 'a' : 't'}|${s.indice}|${s.lado ?? ''}`;
+    const otra = vistas.get(k);
+    if (!otra || (s.ts || 0) >= (otra.ts || 0)) vistas.set(k, s);
+  }
+  return [...sueltas, ...vistas.values()];
+}
+
 // Agrupa las series de un ejercicio por sesión, de la más antigua a la más reciente.
 export function agruparPorSesion(series) {
   const mapa = new Map();
-  for (const s of series) {
+  for (const s of sinDuplicadas(series)) {
     if (!mapa.has(s.sesionId)) mapa.set(s.sesionId, { sesionId: s.sesionId, fecha: s.fecha, series: [] });
     mapa.get(s.sesionId).series.push(s);
   }
@@ -108,22 +123,27 @@ export function analizarEjercicio(ejercicio, series, { arranque = false, referen
     return {
       ultima, sesionesRegistradas: grupos.length, pesoSugerido: p, grupos, arranque: true,
       aviso: { tipo: 'arranque', texto: referencia?.texto ?? (p != null
-        ? `Rutina nueva: arrancas con ${formatoPeso(p)}.`
-        : 'Rutina nueva: tantea el peso en la primera serie.') },
+        ? `Peso de partida de la rutina: ${formatoPeso(p, ejercicio)}. Desde la próxima vez, el de la última sesión.`
+        : ejercicio.barra
+          ? 'Ejercicio nuevo: escribe tú el peso. Solo la barra = 0 kg (apunta solo los discos).'
+          : 'Ejercicio nuevo: tantea el peso en la primera serie.') },
     };
   }
 
-  let pesoSugerido = ultima ? ultima.pesoMax : (ejercicio.pesoInicial ?? null);
+  // El peso propuesto es SIEMPRE el de la última vez (decidido por Rocío el 11 dic 2026):
+  // la app no lo sube ni lo baja sola. Subir o desatascar queda como consejo, y el
+  // número lo cambias tú.
+  const pesoSugerido = ultima ? ultima.pesoMax : (ejercicio.pesoInicial ?? null);
   let aviso = null;
 
   if (ultima) {
-    // Progresión doble: todas las series al tope del rango con RIR >= 1 -> sube.
+    // Progresión doble: todas las series al tope del rango con RIR >= 1 -> puedes subir.
     const todasAlTope = ultima.series.length > 0 && ultima.series.every(
       (s) => (s.reps || 0) >= ejercicio.repMax && (s.rir ?? -1) >= 1);
     if (todasAlTope) {
-      pesoSugerido = subirCarga(ultima.pesoMax, ejercicio.incremento);
-      aviso = { tipo: 'subir',
-        texto: `Toca subir a ${formatoPeso(pesoSugerido)}. La última vez hiciste todas las series a ${ejercicio.repMax} repeticiones con RIR 1 o más.` };
+      const subido = subirCarga(ultima.pesoMax, ejercicio.incremento);
+      aviso = { tipo: 'subir', peso: subido,
+        texto: `Puedes subir a ${formatoPeso(subido, ejercicio)}: la última vez hiciste todas las series a ${ejercicio.repMax} repeticiones con RIR 1 o más. Te dejo puesto el peso de la última vez; cámbialo tú si subes.` };
     }
   }
 
@@ -133,9 +153,8 @@ export function analizarEjercicio(ejercicio, series, { arranque = false, referen
     if (a.pesoMax === b.pesoMax && b.pesoMax === c.pesoMax &&
         a.repsTotal === b.repsTotal && b.repsTotal === c.repsTotal && c.pesoMax > 0) {
       const bajado = bajarCarga(c.pesoMax, ejercicio.incremento);
-      aviso = { tipo: 'estancado',
-        texto: `Tres sesiones clavado en ${formatoPeso(c.pesoMax)}. Baja a ${formatoPeso(bajado)} y vuelve a subir desde ahí.` };
-      pesoSugerido = bajado;
+      aviso = { tipo: 'estancado', peso: bajado,
+        texto: `Tres sesiones clavada en ${formatoPeso(c.pesoMax, ejercicio)}. Si quieres desatascar, baja a ${formatoPeso(bajado, ejercicio)} y vuelve a subir desde ahí. Te dejo puesto el de la última vez.` };
     }
   }
 
@@ -166,18 +185,19 @@ export function redondearCarga(peso, incremento) {
   return Math.round(peso / incremento) * incremento;
 }
 
-export function formatoPeso(kg) {
+// ej (opcional): con 0 kg, en los de barra guiada es «solo barra», no «peso corporal».
+export function formatoPeso(kg, ej = null) {
   if (kg === null || kg === undefined) return '—';
-  if (kg === 0) return 'peso corporal';
+  if (kg === 0) return ej?.barra ? 'solo barra' : ej && ej.tipo !== 'corporal' ? '0 kg' : 'peso corporal';
   return `${String(Number(kg.toFixed(2))).replace('.', ',')} kg`;
 }
 
-export function resumenUltimaVez(ultima) {
+export function resumenUltimaVez(ultima, ej = null) {
   if (!ultima) return null;
   const reps = ultima.series.map((s) => s.reps).join(', ');
   const rirs = ultima.series.map((s) => (s.rir ?? '—')).join(', ');
   return { fecha: ultima.fecha, peso: ultima.pesoMax, reps, rirs,
-    texto: `${formatoPeso(ultima.pesoMax)} × ${reps} · RIR ${rirs}` };
+    texto: `${formatoPeso(ultima.pesoMax, ej)} × ${reps} · RIR ${rirs}` };
 }
 
 // Progresión histórica de un ejercicio: peso máximo por sesión y mejora desde el inicio.

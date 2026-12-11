@@ -10,7 +10,7 @@ import * as db from '../db.js';
 import { ORDEN_SESIONES, PLAN_ANTERIOR } from '../seed.js';
 import { Icono, FotoEj, Hoja, Vacio, Interruptor, atras, n2, aNum } from '../comunes.js';
 import { ListaEjercicios } from './ejercicios.js';
-import { seriesCompletas } from './entreno.js';
+
 import { ejerciciosDeSesion } from '../informe.js';
 
 const txt = (x) => (x == null ? '' : String(x).replace('.', ','));
@@ -39,15 +39,28 @@ function borradorDe(s) {
   };
 }
 
+// Número de cada fila (desde 0), por tipo: una izquierda y una derecha seguidas son la
+// misma serie; una a la vez, o un lado que se repite, empieza serie nueva.
+function numerar(filas) {
+  const cuenta = new Map();
+  const abierta = new Map();
+  return filas.map((f) => {
+    const t = f.calent ? 'a' : 't';
+    const ab = abierta.get(t);
+    const misma = f.lado && ab && !ab.has(null) && !ab.has(f.lado);
+    if (!misma) { cuenta.set(t, (cuenta.get(t) ?? -1) + 1); abierta.set(t, new Set()); }
+    abierta.get(t).add(f.lado ?? null);
+    return cuenta.get(t);
+  });
+}
+
 // Número de cada fila tal como se verá al guardar: A1, A2… las de aproximación; 1, 2… las de trabajo.
 function etiquetas(filas) {
-  const cuenta = new Map();
-  return filas.map((f) => {
-    const k = `${f.calent ? 'a' : 't'}${f.lado || ''}`;
-    const n = (cuenta.get(k) || 0) + 1;
-    cuenta.set(k, n);
-    return { num: f.calent ? `A${n}` : String(n), lado: f.lado === 'izq' ? 'Izq' : f.lado === 'der' ? 'Der' : '' };
-  });
+  const nums = numerar(filas);
+  return filas.map((f, i) => ({
+    num: f.calent ? `A${nums[i] + 1}` : String(nums[i] + 1),
+    lado: f.lado === 'izq' ? 'Izq' : f.lado === 'der' ? 'Der' : '',
+  }));
 }
 
 // Comprueba el borrador y lo guarda. Si algo no cuadra, lanza el texto que ve la usuaria.
@@ -72,14 +85,12 @@ async function guardarBorrador(s, b) {
   const nuevas = [];
   b.grupos.forEach((g, gi) => {
     const ej = E.ejercicioPorId.get(g.id);
-    const cuenta = new Map();
-    for (const f of g.filas) {
-      if (f.peso === '' && f.reps === '') continue; // fila vacía: no se guarda
+    const validas = g.filas.filter((f) => !(f.peso === '' && f.reps === '')); // fila vacía: no se guarda
+    const nums = numerar(validas);
+    for (const [fi, f] of validas.entries()) {
       const reps = aNum(f.reps);
       if (!reps || reps <= 0) throw `Faltan las repeticiones de una serie de ${ej?.nombre || 'un ejercicio'}`;
-      const k = `${f.calent ? 'a' : 't'}${f.lado || ''}`;
-      const indice = cuenta.get(k) || 0;
-      cuenta.set(k, indice + 1);
+      const indice = nums[fi];
       const base = f.orig ? { ...f.orig } : { id: db.nuevoId('r'), ts: inicio.getTime() + (nuevas.length + 1) * 60000 };
       delete base.calent; delete base.lado; delete base.aprox; delete base.variante;
       nuevas.push({
@@ -115,7 +126,7 @@ async function guardarBorrador(s, b) {
       const deTrabajo = nuevas.filter((x) => x.item === gi && !x.calent);
       const aprox = nuevas.filter((x) => x.item === gi && x.calent);
       const calent = Math.max(0, ...aprox.map((x) => x.indice + 1));
-      return { id: g.id, series: Math.max(g.planSeries, seriesCompletas(deTrabajo, ej?.lados)) || 1,
+      return { id: g.id, series: Math.max(g.planSeries, new Set(deTrabajo.map((x) => x.indice)).size) || 1,
         ...(calent ? { calent } : {}), ...(g.variante && ej?.variantes ? { variante: g.variante } : {}) };
     }),
   };
@@ -194,7 +205,7 @@ export function EditarEntreno({ id }) {
     <div class="pila">
       <div class="tarjeta pila">
         <div class="segmentado">
-          ${[...(PLAN_ANTERIOR[s.plan] ? [s.plan] : []), ...ORDEN_SESIONES, 'L'].map((p) => html`<button class=${b.plan === p ? 'activo' : ''} onClick=${() => actualizar((n) => { n.plan = p; })}>${p === 'L' ? 'Libre' : PLAN_ANTERIOR[p] ? p : E.rutina[p]?.nombre.replace('Torso ', 'T').replace('Pierna ', 'P') ?? p}</button>`)}
+          ${[...(s.plan !== 'L' && !ORDEN_SESIONES.includes(s.plan) ? [s.plan] : []), ...ORDEN_SESIONES, 'L'].map((p) => html`<button class=${b.plan === p ? 'activo' : ''} onClick=${() => actualizar((n) => { n.plan = p; })}>${p === 'L' ? 'Libre' : PLAN_ANTERIOR[p] ? p : E.rutina[p]?.nombre.replace('Torso ', 'T').replace('Pierna ', 'P') ?? (p === s.plan ? s.nombre.replace('Torso ', 'T').replace('Pierna ', 'P') : p)}</button>`)}
         </div>
         <div class="rejilla-2">
           <label class="campo"><span>Día</span><input class="entrada" type="date" max=${L.hoyISO()} value=${b.fecha} onInput=${al((n, v) => { n.fecha = v; })} /></label>
@@ -229,13 +240,15 @@ export function EditarEntreno({ id }) {
           <div class="series">
             ${g.filas.length > 0 && html`<div class="fila-edit cabeza"><span>Serie</span><span>Kg</span><span>${ej?.segundos ? 'Seg' : 'Reps'}</span><span>RIR</span><span></span></div>`}
             ${g.filas.map((f, fi) => html`<div class=${`fila-edit ${f.calent ? 'calent' : ''}`} key=${f.clave}>
-              <span class="n">${et[fi].num}${et[fi].lado && html`<small>${et[fi].lado}</small>`}</span>
+              <button class="n" style="background:none;border:0;color:inherit;font:inherit;padding:0" aria-label="Cambiar: a la vez, izquierda o derecha"
+                onClick=${() => actualizar((n) => { const x = n.grupos[gi].filas[fi]; x.lado = x.lado === null ? 'izq' : x.lado === 'izq' ? 'der' : null; })}>${et[fi].num}${et[fi].lado && html`<small>${et[fi].lado}</small>`}</button>
               <input class="caja num" inputmode="decimal" placeholder="–" value=${f.peso} onInput=${al((n, v) => { n.grupos[gi].filas[fi].peso = v; })} onFocus=${(e) => e.currentTarget.select()} />
               <input class="caja num" inputmode="numeric" placeholder="–" value=${f.reps} onInput=${al((n, v) => { n.grupos[gi].filas[fi].reps = v; })} onFocus=${(e) => e.currentTarget.select()} />
               ${f.calent ? html`<span></span>` : html`<input class="caja num" inputmode="numeric" placeholder="–" value=${f.rir} onInput=${al((n, v) => { n.grupos[gi].filas[fi].rir = v; })} onFocus=${(e) => e.currentTarget.select()} />`}
               <button class="mas" aria-label="Quitar serie" onClick=${() => actualizar((n) => { n.grupos[gi].filas.splice(fi, 1); })}><${Icono} n="cerrar" t=${16} g=${2.4} /></button>
             </div>`)}
             ${g.filas.length === 0 && html`<p class="t2 peq" style="margin:8px 2px 0">Sin series: no se hizo.</p>`}
+            ${g.filas.length > 0 && html`<p class="t3 peq" style="margin:8px 2px 0">Toca el número de una serie para cambiarla: a la vez → izquierda → derecha.</p>`}
           </div>
           <div class="dos-botones" style="margin-top:8px">
             <button class="anadir-serie" style="margin-top:0" onClick=${() => anadirFila(gi, false)}>+ Serie</button>

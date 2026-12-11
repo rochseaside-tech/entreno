@@ -127,6 +127,8 @@ const PESOS_ROCIO = {
   'prensa': 95.8, // la horizontal, fuera de la rutina desde el 19 sep
   // Desde el 8 nov (los pesos de arranque de cada línea van en RUTINA_ROCIO)
   'prensa-45-p1': 70, 'prensa-45-palanca': 70, 'peso-muerto-rumano-mancuernas': 6,
+  // Desde el 11 dic: los de multipower, sin peso (el primer día, solo la barra)
+  'peso-muerto-rumano-multipower': null, 'press-banca-multipower': null, 'sentadilla-multipower-pies': null,
   // Fuera de la rutina
   'hiperextensiones': 0, 'extension-cadera': null,
 };
@@ -204,60 +206,62 @@ const RUTINA_AIDA = {
   },
 };
 
-// La de Rocío desde el 8 nov 2026. Lo que cambia respecto a la de Aida:
-// - Torso 1: el press de hombro pasa a ser el primero (iba quinto, llegaba fatigada y
-//   llevaba dos meses clavada en 16 kg).
-// - Las tres prensas de 45° van separadas: en Pierna 1, prensa-45-p1 con dos máquinas
-//   (Basculante / Fija) como variantes; en Pierna 2, la de palanca PL4005. La horizontal
-//   y el glute kick salen de la rutina (su historial se queda).
-// - El hip thrust lleva una alternativa que se elige al empezarlo: peso muerto rumano con
-//   mancuernas (3 × 10-12, RIR 2, 6 kg por mano), con su propio historial.
-// - Pierna 1 y 2 arrancan con los pesos de su tabla (desde + pesoInicial). El hip thrust
-//   baja a 40 kg a propósito: prueba con técnica corregida por la rodilla.
-// - progresionPropia: el crunch va a 100 kg en Pierna 1 y a 120 kg en Pierna 2, así que
-//   cada sesión lleva su progresión aunque el rango sea el mismo.
-const NUEVA = '2026-11-08';
+// La de Rocío desde el 11 dic 2026: una semana fija de tres días (Pierna → Torso → Mixto)
+// que se repite siempre igual, para entrenar unos 2,5 días a la semana. Sustituye a la
+// rotación de cuatro (Torso 1 → Pierna 1 → Torso 2 → Pierna 2), que se queda en el
+// historial con sus nombres. Cada línea lleva su rango y su RIR.
+// - El peso que propone la app es SIEMPRE el de la última vez que hiciste ese ejercicio
+//   (en cualquier día), serie a serie. pesoInicial solo se usa si nunca lo has hecho.
+// - `desde` + pesoInicial: el primer día de esta rutina manda ese peso, no el historial.
+//   Solo en los tres corregidos a propósito: press de hombro 16 → 18,5, press de pecho
+//   33,1 → 31,8 y curl predicador 13,6 → 11,4.
+// - Los tres de multipower son nuevos: sin peso propuesto (el primer día, solo la barra).
+// - El press de hombro va el primero del Torso a propósito.
+const CAMBIO_DIC = '2026-12-11';
+const l = (id, rep, rir, pesoInicial, extra = {}) => ({
+  id, series: 3, repMin: rep[0], repMax: rep[1], rir, ...(pesoInicial != null ? { pesoInicial } : {}), ...extra,
+});
 const RUTINA_ROCIO = {
-  T1: {
-    nombre: 'Torso 1',
+  D1: {
+    nombre: 'Pierna', nota: 'Día 1',
     ejercicios: [
-      { id: 'press-hombro-maquina', series: 3 },
-      { id: 'jalon-prono', series: 3 },
-      { id: 'remo-sentado', series: 3 },
-      { id: 'press-pecho-maquina', series: 3 },
-      { id: 'triceps-polea', series: 3 },
-      { id: 'curl-biceps-maquina', series: 2 },
+      l('peso-muerto-rumano-multipower', [8, 10], '2', null),
+      l('hip-thrust', [10, 12], '1-2', 55),
+      l('prensa-45-palanca', [10, 12], '2', 85),
+      l('curl-femoral-sentado', [10, 12], '0-1', 68),
+      l('abductores', [15, 15], '0-1', 40.8),
+      l('crunch-maquina', [12, 15], '1', 120),
     ],
   },
-  P1: {
-    nombre: 'Pierna 1', nota: 'Dominante de cadera',
+  D2: {
+    nombre: 'Torso', nota: 'Día 2',
     ejercicios: [
-      { id: 'hip-thrust', series: 4, pesoInicial: 40, desde: NUEVA,
-        alternativa: { id: 'peso-muerto-rumano-mancuernas', series: 3, pesoInicial: 6 } },
-      { id: 'prensa-45-p1', series: 4, pesoInicial: 70, desde: NUEVA },
-      { id: 'curl-femoral-sentado', series: 3, pesoInicial: 68, desde: NUEVA },
-      { id: 'abductores', series: 2, pesoInicial: 40.8, desde: NUEVA },
-      { id: 'aductores', series: 2, pesoInicial: 49.9, desde: NUEVA },
-      { id: 'crunch-maquina', series: 3, pesoInicial: 100, desde: NUEVA, progresionPropia: true },
+      l('press-hombro-maquina', [8, 12], '2', 18.5, { desde: CAMBIO_DIC }),
+      l('jalon-prono', [8, 12], '2', 45),
+      l('press-banca-multipower', [8, 10], '2', null),
+      l('remo-sentado', [8, 12], '2', 43),
+      l('deltoides-posterior', [12, 15], '1', 13.6),
+      l('triceps-polea', [10, 12], '0-1', 34),
     ],
   },
-  T2: RUTINA_AIDA.T2,
-  P2: {
-    nombre: 'Pierna 2', nota: 'Dominante de rodilla',
+  D3: {
+    nombre: 'Mixto', nota: 'Día 3',
     ejercicios: [
-      { id: 'prensa-45-palanca', series: 4, pesoInicial: 70, desde: NUEVA },
-      { id: 'extension-cuadriceps', series: 3, pesoInicial: 59, desde: NUEVA },
-      { id: 'curl-femoral-tumbado', series: 3, pesoInicial: 31.8, desde: NUEVA },
-      { id: 'abductores', series: 2, pesoInicial: 40.8, desde: NUEVA },
-      { id: 'gemelo-de-pie', series: 3, pesoInicial: 40, desde: NUEVA },
-      { id: 'crunch-maquina', series: 3, pesoInicial: 120, desde: NUEVA, progresionPropia: true },
+      l('sentadilla-multipower-pies', [10, 12], '2', null),
+      l('press-pecho-maquina', [10, 12], '2', 31.8, { desde: CAMBIO_DIC }),
+      l('remo-maquina', [10, 12], '2', 34.3),
+      l('curl-femoral-tumbado', [10, 12], '0-1', 34.1),
+      l('elev-laterales', [12, 15], '1', 5),
+      l('curl-predicador', [12, 15], '1', 11.4, { desde: CAMBIO_DIC }),
     ],
   },
 };
 
 export const RUTINA = QUIEN.id === 'aida' ? RUTINA_AIDA : RUTINA_ROCIO;
 
-export const ORDEN_SESIONES = ['T1', 'P1', 'T2', 'P2'];
+// Aida sigue con la rotación de cuatro; Rocío, desde el 11 dic, con la semana de tres días.
+// Es una rotación: si una semana solo entrenas dos días, la siguiente sigue por el que falta.
+export const ORDEN_SESIONES = QUIEN.id === 'aida' ? ['T1', 'P1', 'T2', 'P2'] : ['D1', 'D2', 'D3'];
 
 // La rutina anterior (A → B → C → D, hasta el 14 sep 2026). Sus entrenos se quedan como
 // estaban; para la rotación, cada una cuenta como la sesión nueva que la sustituye.
@@ -302,6 +306,30 @@ export const CALENTAMIENTOS = {
     'Puente de glúteo en el suelo: 15.',
     'Sentarte y levantarte de un banco sin peso: 10, bajando solo hasta 90°.',
     'Gemelo de pie sin peso: 15, estirando bien abajo.',
+  ] },
+  // Semana de tres días de Rocío (11 dic 2026). El Torso empieza por el press de hombro,
+  // como el Torso 1 de antes. En Pierna se queda el estiramiento de gemelo y planta del pie
+  // (el gemelo de pie estaba en la rutina por la fascia plantar).
+  D1: { min: 8, pasos: [
+    '4 min de bici suave, con el sillín alto para que la rodilla no se doble de más.',
+    'Gemelo y planta del pie contra la pared, pierna estirada: 30 s con cada una.',
+    'Puente de glúteo en el suelo: 15, apretando arriba un segundo.',
+    'Bisagra de cadera con un palo en la espalda: 10, echando la cadera atrás.',
+    'Peso muerto rumano en multipower con la barra sola: 10, lento, notando el femoral.',
+  ] },
+  D2: { min: 8, pasos: [
+    '4 min de bici o elíptica suave: puedes hablar sin ahogarte.',
+    'Rotaciones de hombro con un palo o una goma, brazos estirados: 10 hacia delante y 10 hacia atrás.',
+    'Rotación externa en polea muy ligera, codo pegado al cuerpo: 12 con cada brazo, empezando por el izquierdo.',
+    'Face pull con la polea muy ligera: 15.',
+    'Press de hombro en máquina casi sin peso: 12, bajando solo hasta que el codo quede un poco por debajo del hombro.',
+  ] },
+  D3: { min: 8, pasos: [
+    '4 min de bici suave, con el sillín alto.',
+    'Extensión de cuádriceps casi sin peso: 15, para calentar la rodilla.',
+    'Puente de glúteo en el suelo: 15.',
+    'Rotación externa en polea muy ligera, codo pegado: 12 con cada brazo, empezando por el izquierdo.',
+    'Sentadilla en multipower con la barra sola: 10, bajando solo hasta donde la rodilla va cómoda.',
   ] },
   L: { min: 6, pasos: [
     '4 min de bici o elíptica suave.',

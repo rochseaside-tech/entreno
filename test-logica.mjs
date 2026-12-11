@@ -15,11 +15,10 @@ const A = L.analizarEjercicio;
 
 const serie = (sesionId, fecha, i, peso, reps, rir) => ({ sesionId, fecha, indice: i, peso, reps, rir, ejercicioId: ej.id });
 
-console.log('\n--- Progresión doble ---');
+console.log('\n--- Progresión doble (solo consejo: el peso propuesto es el de la última vez) ---');
 let s = [0,1,2].map(i => serie('s1','2026-09-01',i,30,12,2));
-comprobar('todas al tope con RIR 2 -> subir a 32,5',
-  A(ej, s).aviso?.tipo === 'subir' &&
-  A(ej, s).pesoSugerido === 32.5);
+comprobar('todas al tope con RIR 2 -> aconseja subir a 32,5 pero propone 30',
+  A(ej, s).aviso?.tipo === 'subir' && A(ej, s).aviso.peso === 32.5 && A(ej, s).pesoSugerido === 30);
 
 s = [0,1,2].map(i => serie('s1','2026-09-01',i,30,12,0));
 comprobar('todas al tope pero RIR 0 -> NO sube', A(ej, s).aviso === null);
@@ -28,72 +27,76 @@ s = [serie('s1','2026-09-01',0,30,12,2), serie('s1','2026-09-01',1,30,11,2), ser
 comprobar('una serie por debajo del tope -> NO sube', A(ej, s).aviso === null);
 
 console.log('\n--- Tras un parón ---');
-// 8 oct 2026: Rocío quitó la bajada del 10 % al volver; un parón no cambia la propuesta.
 s = [0,1,2].map(i => serie('s1','2026-09-20',i,30,12,2));
-comprobar('14 días sin hacerlo -> progresión normal, sin bajar',
-  L.analizarEjercicio(ej, s).aviso?.tipo === 'subir' &&
-  L.analizarEjercicio(ej, s).pesoSugerido === 32.5);
+comprobar('14 días sin hacerlo -> el peso de la última vez, sin bajar', L.analizarEjercicio(ej, s).pesoSugerido === 30);
 
-console.log('\n--- Estancamiento ---');
-// 3 sesiones iguales, con reps por debajo del tope (no dispara progresión doble)
+console.log('\n--- Estancamiento (solo consejo) ---');
 s = ['2026-08-20','2026-08-24','2026-08-28'].flatMap((f, k) =>
   [0,1,2].map(i => serie('s'+k, f, i, 40, 9, 1)));
 let a = A(ej, s);
-comprobar('3 sesiones clavadas -> bajar 10% (40 -> 35, el múltiplo de 2,5 más cercano a 36)',
-  a.aviso?.tipo === 'estancado' && a.pesoSugerido === 35, JSON.stringify(a.aviso));
-
+comprobar('3 sesiones clavadas -> aconseja 35 pero propone 40',
+  a.aviso?.tipo === 'estancado' && a.aviso.peso === 35 && a.pesoSugerido === 40, JSON.stringify(a.aviso));
 s = ['2026-08-20','2026-08-24','2026-08-28'].flatMap((f, k) =>
   [0,1,2].map(i => serie('s'+k, f, i, 40, 9 + k, 1)));
 comprobar('reps mejorando -> NO es estancamiento', A(ej, s).aviso === null);
 
+console.log('\n--- Siempre la última vez ---');
+s = [...[0,1,2].map(i => serie('s1','2026-11-01',i,30,10,2)), ...[0,1,2].map(i => serie('s2','2026-11-20',i,35,9,2))];
+comprobar('dos sesiones -> la más reciente (35)', A(ej, s).pesoSugerido === 35 && A(ej, s).ultima.sesionId === 's2');
+const dup = [0,0,1,1,2,2].map((i, k) => ({ ...serie('s3','2026-12-02',i,45,10,2), item: 1, ts: 1000 + k }));
+const g = L.agruparPorSesion(dup);
+comprobar('series duplicadas del 2 dic -> cuentan una vez', g.length === 1 && g[0].series.length === 3 && g[0].series.map(x => x.indice).join() === '0,1,2');
+const viejas = [{ sesionId: 'v', fecha: '2026-09-01', peso: 20, reps: 10, ejercicioId: ej.id }, { sesionId: 'v', fecha: '2026-09-01', peso: 20, reps: 10, ejercicioId: ej.id }];
+comprobar('series viejas sin número -> no se tocan', L.agruparPorSesion(viejas)[0].series.length === 2);
+
 console.log('\n--- Máquinas en libras (saltos desde el peso real) ---');
-const pecho = delCatalogo('press-pecho-maquina'); // 10-12, +2.5, arranque 22,7
+const pecho = delCatalogo('press-pecho-maquina');
 const sp = (i, peso, reps, rir, ses = 's1', f = '2026-09-20') => ({ sesionId: ses, fecha: f, indice: i, peso, reps, rir, ejercicioId: pecho.id });
 a = A(pecho, [0,1,2].map(i => sp(i, 22.7, 12, 2)));
-comprobar(`22,7 al tope -> sube a 25,2, no a 25 (${a.pesoSugerido})`, a.aviso?.tipo === 'subir' && a.pesoSugerido === 25.2);
+comprobar(`22,7 al tope -> aconseja 25,2, no 25 (${a.aviso?.peso})`, a.aviso?.tipo === 'subir' && a.aviso.peso === 25.2);
 a = A(pecho, ['2026-09-20','2026-09-24','2026-09-28'].flatMap((f, k) => [0,1,2].map(i => sp(i, 22.7, 10, 1, 's'+k, f))));
-comprobar(`22,7 estancado -> baja un salto a 20,2 (${a.pesoSugerido})`, a.aviso?.tipo === 'estancado' && a.pesoSugerido === 20.2);
+comprobar(`22,7 estancado -> aconseja un salto menos, 20,2 (${a.aviso?.peso})`, a.aviso?.tipo === 'estancado' && a.aviso.peso === 20.2);
 comprobar('prensa 95,8 estancada (+5) -> 85,8', L.bajarCarga(95.8, 5) === 85.8);
 
-console.log('\n--- Rutina nueva: peso de arranque ---');
-a = A(pecho, [0,1,2].map(i => sp(i, 30, 12, 2)), { arranque: true });
-comprobar(`primera vez: manda la tabla (22,7), no el historial (${a.pesoSugerido})`, a.pesoSugerido === 22.7 && a.aviso?.tipo === 'arranque');
+console.log('\n--- Peso de partida ---');
+a = A({ ...pecho, pesoInicial: 31.8 }, [0,1,2].map(i => sp(i, 33.1, 12, 2)), { arranque: true });
+comprobar(`peso corregido a propósito: manda 31,8, no el historial (${a.pesoSugerido})`, a.pesoSugerido === 31.8 && a.aviso?.tipo === 'arranque');
 a = A(delCatalogo('triceps-polea'), [],
   { arranque: true, referencia: { peso: 25, texto: 'Primera vez con Cuerda: te propongo los 25 kg de Barra en V.' } });
 comprobar(`agarre nuevo: propone el peso del otro agarre (${a.pesoSugerido})`, a.pesoSugerido === 25 && a.aviso.texto.includes('Barra en V'));
 comprobar('el tríceps en polea tiene los tres agarres',
   CATALOGO.find(c => c.id === 'triceps-polea').variantes.join() === 'Barra en V,Barra recta,Cuerda');
-a = A(delCatalogo('remo-maquina'), [], { arranque: true });
-comprobar(`tantear: sin peso propuesto (${a.pesoSugerido})`, a.pesoSugerido === null && a.aviso.texto.includes('tantea'));
-comprobar('Torso 1: el press de hombro el primero, el resto en su orden',
-  S.RUTINA.T1.ejercicios.map(x => x.id).join() === 'press-hombro-maquina,jalon-prono,remo-sentado,press-pecho-maquina,triceps-polea,curl-biceps-maquina');
-comprobar('Pierna 1 (8 nov): hip thrust · prensa con variantes · curl sentado · abductores · aductores · crunch',
-  S.RUTINA.P1.ejercicios.map(x => x.id).join() === 'hip-thrust,prensa-45-p1,curl-femoral-sentado,abductores,aductores,crunch-maquina');
-comprobar('Pierna 2 (8 nov): prensa PL4005 · extensión · curl tumbado · abductores · gemelo · crunch',
-  S.RUTINA.P2.ejercicios.map(x => x.id).join() === 'prensa-45-palanca,extension-cuadriceps,curl-femoral-tumbado,abductores,gemelo-de-pie,crunch-maquina');
-const peso = (p, id) => S.RUTINA[p].ejercicios.find(x => x.id === id).pesoInicial;
-comprobar('pesos de la tabla del 8 nov', peso('P1','hip-thrust') === 40 && peso('P1','prensa-45-p1') === 70 && peso('P1','curl-femoral-sentado') === 68
-  && peso('P1','abductores') === 40.8 && peso('P1','aductores') === 49.9 && peso('P1','crunch-maquina') === 100
-  && peso('P2','prensa-45-palanca') === 70 && peso('P2','extension-cuadriceps') === 59 && peso('P2','curl-femoral-tumbado') === 31.8
-  && peso('P2','abductores') === 40.8 && peso('P2','gemelo-de-pie') === 40 && peso('P2','crunch-maquina') === 120);
-comprobar('series de la tabla', S.RUTINA.P1.ejercicios.map(x => x.series).join() === '4,4,3,2,2,3' && S.RUTINA.P2.ejercicios.map(x => x.series).join() === '4,3,3,2,3,3');
-const prensa1 = CATALOGO.find(c => c.id === 'prensa-45-p1');
-comprobar('prensa de Pierna 1: Basculante / Fija, máquinas distintas', prensa1.variantes.join() === 'Basculante,Fija' && prensa1.maquinasDistintas === true);
-comprobar('la PL4005 sin variantes', !CATALOGO.find(c => c.id === 'prensa-45-palanca').variantes);
-const alt = S.RUTINA.P1.ejercicios[0].alternativa;
-const rum = CATALOGO.find(c => c.id === alt.id);
-comprobar('alternativa al hip thrust: rumano con mancuernas 3 × 10-12, RIR 2, 6 kg', alt.id === 'peso-muerto-rumano-mancuernas'
-  && alt.series === 3 && alt.pesoInicial === 6 && rum.rep.join() === '10,12' && rum.rir === '2' && rum.porMano === true);
-comprobar('fuera de la rutina: prensa horizontal, glute kick y la 45° mezclada',
-  !Object.values(S.RUTINA).some(d => d.ejercicios.some(x => ['prensa', 'glute-kick-bioarc', 'prensa-45'].includes(x.id))));
-comprobar('el hip thrust solo en Pierna 1, con 4 series',
-  !S.RUTINA.P2.ejercicios.some(x => x.id === 'hip-thrust') && S.RUTINA.P1.ejercicios.find(x => x.id === 'hip-thrust').series === 4);
-comprobar('la 45° de antes se queda a tantear (Aida la usa)',
-  S.PESOS_INICIALES['prensa-45'] === null);
+const multi = delCatalogo('peso-muerto-rumano-multipower');
+a = A(multi, [], { arranque: true });
+comprobar(`multipower nuevo: sin peso propuesto y lo dice (${a.pesoSugerido})`, a.pesoSugerido === null && a.aviso.texto.includes('Solo la barra'));
+comprobar('0 kg en multipower = solo barra', L.formatoPeso(0, multi) === 'solo barra' && L.formatoPeso(0) === 'peso corporal');
+
+console.log('\n--- Semana de tres días (11 dic 2026) ---');
+const ids = (p) => S.RUTINA[p].ejercicios.map(x => x.id).join();
+comprobar('orden Pierna → Torso → Mixto', S.ORDEN_SESIONES.join() === 'D1,D2,D3'
+  && ['D1','D2','D3'].map(p => S.RUTINA[p].nombre).join() === 'Pierna,Torso,Mixto');
+comprobar('Día 1 Pierna', ids('D1') === 'peso-muerto-rumano-multipower,hip-thrust,prensa-45-palanca,curl-femoral-sentado,abductores,crunch-maquina');
+comprobar('Día 2 Torso, press de hombro el primero', ids('D2') === 'press-hombro-maquina,jalon-prono,press-banca-multipower,remo-sentado,deltoides-posterior,triceps-polea');
+comprobar('Día 3 Mixto', ids('D3') === 'sentadilla-multipower-pies,press-pecho-maquina,remo-maquina,curl-femoral-tumbado,elev-laterales,curl-predicador');
+const lin = (p, id) => S.RUTINA[p].ejercicios.find(x => x.id === id);
+const tabla = [
+  ['D1','peso-muerto-rumano-multipower','8-10','2',undefined], ['D1','hip-thrust','10-12','1-2',55], ['D1','prensa-45-palanca','10-12','2',85],
+  ['D1','curl-femoral-sentado','10-12','0-1',68], ['D1','abductores','15-15','0-1',40.8], ['D1','crunch-maquina','12-15','1',120],
+  ['D2','press-hombro-maquina','8-12','2',18.5], ['D2','jalon-prono','8-12','2',45], ['D2','press-banca-multipower','8-10','2',undefined],
+  ['D2','remo-sentado','8-12','2',43], ['D2','deltoides-posterior','12-15','1',13.6], ['D2','triceps-polea','10-12','0-1',34],
+  ['D3','sentadilla-multipower-pies','10-12','2',undefined], ['D3','press-pecho-maquina','10-12','2',31.8], ['D3','remo-maquina','10-12','2',34.3],
+  ['D3','curl-femoral-tumbado','10-12','0-1',34.1], ['D3','elev-laterales','12-15','1',5], ['D3','curl-predicador','12-15','1',11.4],
+];
+const malas = tabla.filter(([p, id, rep, rir, kg]) => { const x = lin(p, id); return `${x.repMin}-${x.repMax}` !== rep || x.rir !== rir || x.pesoInicial !== kg || x.series !== 3; });
+comprobar('series, reps, RIR y peso de la tabla', malas.length === 0, JSON.stringify(malas));
+const forzados = Object.values(S.RUTINA).flatMap(d => d.ejercicios.filter(x => x.desde).map(x => `${x.id}:${x.pesoInicial}`));
+comprobar('solo los tres corregidos arrancan con su peso', forzados.join() === 'press-hombro-maquina:18.5,press-pecho-maquina:31.8,curl-predicador:11.4', forzados.join());
 const todos = Object.values(S.RUTINA).flatMap(d => d.ejercicios.map(x => x.id));
+comprobar('ningún ejercicio repetido entre días', new Set(todos).size === todos.length);
 comprobar('todos los ejercicios de la rutina están en el catálogo', todos.every(id => CATALOGO.some(c => c.id === id)), todos.filter(id => !CATALOGO.some(c => c.id === id)));
-comprobar('la extensión de cadera ya no está en la rutina', !todos.includes('extension-cadera'));
-comprobar('glute kick por pierna', CATALOGO.find(c => c.id === 'glute-kick-bioarc').lados === true);
+const fuera = ['extension-cuadriceps', 'aductores', 'gemelo-de-pie', 'curl-biceps-maquina', 'press-banca-barra', 'prensa-45-p1'];
+comprobar('los que salen siguen en el catálogo y no en la rutina', fuera.every(id => CATALOGO.some(c => c.id === id) && !todos.includes(id)));
+comprobar('calentamiento para cada día', ['D1','D2','D3'].every(p => S.CALENTAMIENTOS[p]?.pasos.length));
 
 console.log('\n--- Sin descarga ni ajustes por tiempo ---');
 comprobar('ya no existe la semana de descarga', L.faseActual === undefined && L.seriesObjetivo === undefined);
@@ -133,14 +136,14 @@ comprobar('−300/día es imposible con suelo 1600: se recorta a −80 y lo dice
 rep = L.repartoSugerido(1400, 2);
 comprobar('desvío grande -> se recorta al suelo (−80/día)', rep.porDia === -80 && rep.recortado, JSON.stringify(rep));
 
-console.log('\n--- Rotación Torso 1 → Pierna 1 → Torso 2 → Pierna 2 ---');
+console.log('\n--- Rotación Pierna → Torso → Mixto ---');
 const rot = (h) => L.siguienteSesion(h.map(plan => ({ plan })), S.ORDEN_SESIONES, S.PLAN_ANTERIOR);
-comprobar('sin historial -> Torso 1', rot([]) === 'T1');
-comprobar('tras Pierna 2 -> Torso 1', rot(['P2']) === 'T1');
-comprobar('tras Pierna 1 -> Torso 2', rot(['T1', 'P1']) === 'T2');
-comprobar('sigue desde la rutina anterior: tras D -> Torso 1', rot(['A', 'B', 'C', 'D']) === 'T1');
-comprobar('sigue desde la rutina anterior: tras B -> Torso 2', rot(['A', 'B']) === 'T2');
-comprobar('los entrenos libres no cuentan', rot(['A', 'L']) === 'P1');
+comprobar('sin historial -> Pierna', rot([]) === 'D1');
+comprobar('después de la rotación de cuatro -> empieza por Pierna', rot(['T1', 'P1', 'T2', 'P2', 'T1']) === 'D1');
+comprobar('tras Pierna -> Torso', rot(['T1', 'D1']) === 'D2');
+comprobar('tras Mixto -> Pierna', rot(['D1', 'D2', 'D3']) === 'D1');
+comprobar('una semana con solo dos días: sigue por el que falta', rot(['D1', 'D2']) === 'D3');
+comprobar('los entrenos libres no cuentan', rot(['D1', 'L']) === 'D2');
 
 console.log('\n--- Ciclo menstrual ---');
 const { CICLOS_ROCIO, CICLOS_AIDA } = await import('./js/datos/ciclos.js');

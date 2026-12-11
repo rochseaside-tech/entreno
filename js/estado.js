@@ -271,7 +271,7 @@ async function aplicarRegistros() {
       // ejercicios (reps, RIR, descanso, incremento, peso de partida) para que mande la
       // tabla nueva. Tus notas de cada ejercicio se quedan.
       await db.escribirMeta('rutina', S.RUTINA);
-      const ids = new Set(Object.values(S.RUTINA).flatMap((d) => d.ejercicios.map((x) => x.id)));
+      const ids = new Set(c.limpiar === false ? [] : Object.values(S.RUTINA).flatMap((d) => d.ejercicios.map((x) => x.id)));
       for (const id of ids) {
         const g = await db.obtener('ejercicios', id);
         if (!g || g.propio) continue;
@@ -279,6 +279,24 @@ async function aplicarRegistros() {
         if (Object.keys(resto).length > 1) await db.guardar('ejercicios', resto);
         else await db.borrar('ejercicios', id);
       }
+    }
+    if (c.quitarDuplicadas) {
+      // La misma serie guardada dos veces por un doble toque en el ✓ (2 dic 2026): mismo
+      // ejercicio en la misma posición, mismo número de serie y lado, y mismos peso,
+      // repeticiones y RIR. Se queda la primera; si algo cambia, no se toca (no es un doble toque).
+      const grupos = new Map();
+      for (const x of await db.todos('series')) {
+        if (x.indice === undefined || x.indice === null) continue;
+        const k = [x.sesionId, x.item ?? '', x.ejercicioId, x.calent ? 'a' : 't', x.indice, x.lado ?? '', x.peso, x.reps, x.rir ?? ''].join('|');
+        (grupos.get(k) || grupos.set(k, []).get(k)).push(x);
+      }
+      let quitadas = 0;
+      for (const g of grupos.values()) {
+        if (g.length < 2) continue;
+        g.sort((a, b) => (a.ts || 0) - (b.ts || 0));
+        for (const x of g.slice(1)) { await db.borrar('series', x.id); quitadas++; }
+      }
+      if (quitadas) metidos.push(`Quitadas ${quitadas} series que se habían guardado dos veces`);
     }
     if (c.receta) {
       const r = await db.obtener('recetas', idDe(c.receta));
@@ -291,7 +309,7 @@ async function aplicarRegistros() {
     if (c.sesionRutina) {
       // Cambia esas sesiones de la rutina (una o varias); las otras se quedan como las tenga ella.
       const r = await db.leerMeta('rutina', S.RUTINA);
-      for (const p of [c.sesionRutina].flat()) r[p] = S.RUTINA[p];
+      for (const p of [c.sesionRutina].flat()) { if (S.RUTINA[p]) r[p] = S.RUTINA[p]; }
       await db.escribirMeta('rutina', r);
     }
     if (c.limpiarAjustes) {
@@ -380,16 +398,13 @@ const CAMPOS_SESION = ['repMin', 'repMax', 'rir', 'descanso', 'incremento', 'pes
 export const ajustesDe = (item) => Object.fromEntries(CAMPOS_SESION.filter((k) => item?.[k] !== undefined).map((k) => [k, item[k]]));
 export const conAjustes = (ej, item) => (ej ? { ...ej, ...ajustesDe(item) } : ej);
 
-const planNuevo = (plan) => S.PLAN_ANTERIOR[plan] || plan;
-const planDeSesion = (sesionId) => E.sesiones.find((x) => x.id === sesionId)?.plan;
-
-// Las series anteriores que guían la progresión de un ejercicio en una sesión.
-// - Si el ejercicio está en dos sesiones de la rutina con rangos distintos, cada sesión
-//   lleva su propia progresión: si no, las 15 reps de una harían subir el peso en la otra.
-// - arranque: aún no lo has hecho en ninguna sesión de la rutina nueva, así que manda
-//   el peso de arranque de la tabla y no lo que hacías con la anterior.
-// - progresionPropia en la línea: esa sesión lleva su progresión aunque el rango sea el
-//   mismo (el crunch, a 100 kg en Pierna 1 y a 120 kg en Pierna 2).
+// Las series anteriores que deciden el peso que sale de un ejercicio en una sesión.
+// - Regla de Rocío (11 dic 2026): el peso es SIEMPRE el de la última vez que hiciste ese
+//   ejercicio, en el día de la rutina que fuera. Si está en dos días, manda el más reciente:
+//   ya no hay progresiones separadas por sesión.
+// - arranque: nunca lo has hecho (manda el peso de la tabla o, si no hay, lo escribes tú),
+//   o la línea de la rutina lleva `desde` + pesoInicial y aún no lo has hecho desde esa
+//   fecha (los pesos corregidos a propósito el 11 dic).
 // - variante: con agarres intercambiables (tríceps en polea), cada uno lleva su propia
 //   progresión; si aún no has hecho ninguna serie con este, se propone el peso del
 //   agarre que usaste la última vez, para no arrancar a ciegas. Con máquinas distintas
@@ -397,7 +412,6 @@ const planDeSesion = (sesionId) => E.sesiones.find((x) => x.id === sesionId)?.pl
 export function previasPara(ejercicioId, sesion, variante = null) {
   const todas = seriesDe(ejercicioId).filter((s) => s.sesionId !== sesion.id && !s.aprox);
   const base = E.ejercicioPorId.get(ejercicioId);
-  const plan = planNuevo(sesion.plan);
   const porAgarre = (lista) => (base?.variantes ? lista.filter((s) => (s.variante ?? null) === variante) : lista);
   // Referencia al estrenar un agarre: lo último que levantaste con otro, aunque sea de
   // hoy mismo (cambiar de barra a mitad de entreno es justo cuando más falta hace).
@@ -407,19 +421,12 @@ export function previasPara(ejercicioId, sesion, variante = null) {
     const ultima = otras.sort((a, b) => (a.ts || 0) - (b.ts || 0)).pop();
     return ultima ? { variante: ultima.variante, peso: ultima.peso } : null;
   };
-  if (!S.ORDEN_SESIONES.includes(plan)) {
-    const previas = porAgarre(todas);
-    return { previas, arranque: false, otroAgarre: previas.length ? null : otroAgarre() };
-  }
-  const rangos = new Set(Object.values(E.rutina).flatMap((d) => d.ejercicios
-    .filter((x) => x.id === ejercicioId).map((x) => { const e = conAjustes(base, x); return `${e?.repMin}-${e?.repMax}`; })));
-  const linea = E.rutina[plan]?.ejercicios.find((x) => x.id === ejercicioId);
-  const propia = rangos.size > 1 || !!linea?.progresionPropia;
-  const previas = porAgarre(propia ? todas.filter((s) => planNuevo(planDeSesion(s.sesionId)) === plan) : todas);
-  // Una línea de la rutina con `desde` vuelve a arrancar con su peso: lo de antes no cuenta.
-  const desde = linea?.desde || null;
-  const arranque = !previas.some((s) => S.ORDEN_SESIONES.includes(planDeSesion(s.sesionId)) && (!desde || s.fecha >= desde));
-  return { previas, arranque, otroAgarre: arranque ? otroAgarre() : null };
+  const previas = porAgarre(todas);
+  // Una línea de la rutina con `desde` + pesoInicial arranca con ese peso: lo de antes no cuenta.
+  const linea = E.rutina[sesion.plan]?.ejercicios.find((x) => x.id === ejercicioId);
+  const forzado = !!linea?.desde && linea.pesoInicial != null && !previas.some((s) => s.fecha >= linea.desde);
+  const arranque = forzado || previas.length === 0;
+  return { previas, arranque, otroAgarre: arranque && !forzado ? otroAgarre() : null };
 }
 
 // El agarre que usaste la última vez en este ejercicio.

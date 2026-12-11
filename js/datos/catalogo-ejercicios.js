@@ -71,6 +71,20 @@ export const CATALOGO = [
     ],
   },
   {
+    // Día 2 (Torso) desde el 11 dic 2026. Ejercicio nuevo, con su historial desde cero.
+    id: 'press-banca-multipower', nombre: 'Press de banca en multipower', grupo: 'Pecho', sec: ['Tríceps', 'Hombro'], equipo: 'Multipower',
+    en: 'Smith Machine Bench Press', img: 'press-banca-barra', rep: [8, 10], rir: '2', descanso: 120, incremento: 2.5, tipo: 'peso', barra: true,
+    fotoNota: 'La foto es con barra libre: en el multipower el movimiento es el mismo, con la barra guiada.',
+    claves: [
+      'Apunta solo los discos (los dos lados sumados): la barra sola es 0 kg.',
+      'Banco colocado para que la barra baje a la parte baja del pecho, no al cuello.',
+      'Omóplatos juntos y hacia abajo; agarre algo más ancho que los hombros.',
+      'Codos a unos 45° del cuerpo, no abiertos en cruz (hombro izquierdo).',
+      'Topes de seguridad a la altura del pecho: si fallas, la barra se queda ahí.',
+    ],
+    aviso: HOMBRO,
+  },
+  {
     id: 'contractor', nombre: 'Aperturas en máquina (contractor)', grupo: 'Pecho', sec: ['Hombro'], equipo: 'Máquina',
     en: 'Butterfly', rep: [12, 15], rir: '0-1', descanso: 60, incremento: 2.5, tipo: 'peso',
     claves: [
@@ -497,6 +511,19 @@ export const CATALOGO = [
     aviso: RODILLA,
   },
   {
+    // Día 3 (Mixto) desde el 11 dic 2026. Ejercicio nuevo, con su historial desde cero.
+    id: 'sentadilla-multipower-pies', nombre: 'Sentadilla en multipower, pies adelantados', corto: 'Sentadilla multipower', grupo: 'Cuádriceps', sec: ['Glúteo'], equipo: 'Multipower',
+    en: 'Smith Machine Squat', img: 'sentadilla-multipower', rep: [10, 12], rir: '2', descanso: 120, incremento: 2.5, tipo: 'peso', barra: true,
+    claves: [
+      'Apunta solo los discos (los dos lados sumados): la barra sola es 0 kg.',
+      'Barra en la parte alta de la espalda y los pies UN PASO por delante de la barra: así la rodilla no pasa de la punta del pie.',
+      'Baja como si te sentaras en una silla, con la espalda apoyada en la barra y recta.',
+      'Recorrido por exposición progresiva, como en la prensa: empieza hasta donde la rodilla va cómoda y baja un poco más cada 2-3 semanas si ese día y el siguiente no molesta.',
+      'Sube empujando con talón y mediopié. Topes de seguridad siempre puestos.',
+    ],
+    aviso: 'Rodilla: recorrido que no moleste; si notas el menisco, para y acorta.',
+  },
+  {
     id: 'sentadilla-barra', nombre: 'Sentadilla con barra', grupo: 'Cuádriceps', sec: ['Glúteo', 'Lumbar'], equipo: 'Barra',
     en: 'Barbell Squat', rep: [6, 10], rir: '2', descanso: 150, incremento: 2.5, tipo: 'peso',
     claves: [
@@ -566,6 +593,19 @@ export const CATALOGO = [
       'Rodillas algo dobladas y fijas; el movimiento es echar la cadera atrás.',
       'La barra baja rozando los muslos, espalda recta.',
       'Baja hasta notar el femoral estirado (más o menos la rodilla) y sube apretando el glúteo.',
+    ],
+  },
+  {
+    // Día 1 (Pierna) desde el 11 dic 2026. Ejercicio nuevo, con su historial desde cero.
+    id: 'peso-muerto-rumano-multipower', nombre: 'Peso muerto rumano en multipower', corto: 'Peso muerto rumano', grupo: 'Femoral', sec: ['Glúteo', 'Lumbar'], equipo: 'Multipower',
+    en: 'Smith Machine Stiff-Legged Deadlift', img: 'peso-muerto-rumano', rep: [8, 10], rir: '2', descanso: 120, incremento: 2.5, tipo: 'peso', barra: true,
+    fotoNota: 'La foto es con barra libre: en el multipower el movimiento es el mismo, con la barra guiada.',
+    claves: [
+      'Apunta solo los discos (los dos lados sumados): la barra sola es 0 kg.',
+      'Pies a la anchura de la cadera, justo debajo de la barra. Rodillas algo dobladas y fijas.',
+      'Echa la cadera atrás con la espalda recta: la barra baja rozando los muslos.',
+      'Baja hasta notar el femoral estirado (más o menos la rodilla) y sube apretando el glúteo.',
+      'Pon los topes de seguridad un poco por debajo de donde llegas.',
     ],
   },
   {

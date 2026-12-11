@@ -199,6 +199,20 @@ function CENA_9_SEP() {
 // cambia lo que hay). Se aplican una vez, igual que los registros.
 export const CAMBIOS_PENDIENTES = [
   {
+    // 11 dic: semana fija de tres días (Pierna → Torso → Mixto) en lugar de la rotación de
+    // cuatro. Se sustituye la rutina entera; los ajustes a mano de cada ejercicio (descanso,
+    // incremento, nota) se quedan: el rango, el RIR y el peso de partida van en cada línea.
+    id: 'rutina-tres-dias-2026-12-11',
+    rutina: true,
+    limpiar: false,
+  },
+  {
+    // 11 dic: el 2 dic se guardaron series dos veces (jalón y press de hombro; 22 en vez
+    // de 17) por un doble toque en el ✓ mientras se guardaba. Se quitan las repetidas.
+    id: 'series-duplicadas-2026-12-11',
+    quitarDuplicadas: true,
+  },
+  {
     // 8 nov: press de hombro el primero en Torso 1; prensas separadas (Pierna 1 con
     // Basculante/Fija, Pierna 2 con la de palanca PL4005); hip thrust a 40 kg con el peso
     // muerto rumano como alternativa; pesos nuevos de Pierna 1 y 2. Torso 2 no se toca.

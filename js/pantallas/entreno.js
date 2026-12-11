@@ -38,6 +38,38 @@ export function seriesCompletas(lista, lados) {
   return [...porIndice.values()].filter((l) => l.has('izq') && l.has('der')).length;
 }
 
+// ---------------------------------------------------------------- lados
+// Cualquier serie o aproximación se puede hacer con las dos a la vez o por lados (11 dic
+// 2026, pedido por Rocío): 'ambos' = las dos a la vez · 'id' = izquierda y derecha ·
+// 'izq' / 'der' = solo ese lado. Va en la sesión: item.ladosTodo (todo el ejercicio) e
+// item.lados['t0'] / ['a1'] (una fila). Sin elegir nada, como lo hiciste la última vez
+// (por lados o no) y, si nunca lo has hecho, como diga el catálogo.
+export const MODOS_LADO = [
+  { id: 'ambos', corto: 'A la vez', lados: [null] },
+  { id: 'id', corto: 'Izq. y der.', lados: ['izq', 'der'] },
+  { id: 'izq', corto: 'Solo izq.', lados: ['izq'] },
+  { id: 'der', corto: 'Solo der.', lados: ['der'] },
+];
+const LADOS_MODO = Object.fromEntries(MODOS_LADO.map((m) => [m.id, m.lados]));
+
+export function modoPorDefecto(ej, sesionId) {
+  const otras = E.series.filter((s) => s.ejercicioId === ej?.id && s.sesionId !== sesionId && !s.calent && !s.aprox);
+  if (!otras.length) return ej?.lados ? 'id' : 'ambos';
+  const ultimaSesion = otras.reduce((m, s) => ((s.ts || 0) > (m.ts || 0) ? s : m)).sesionId;
+  const lados = new Set(otras.filter((s) => s.sesionId === ultimaSesion).map((s) => s.lado ?? null));
+  return lados.has(null) ? (lados.size > 1 && ej?.lados ? 'id' : 'ambos') : 'id';
+}
+export const modoFila = (item, tipo, f, modoBase) => item?.lados?.[`${tipo}${f}`] ?? modoBase;
+export const ladosFila = (item, tipo, f, modoBase) => LADOS_MODO[modoFila(item, tipo, f, modoBase)] || [null];
+
+// Series de trabajo completas: una fila cuenta cuando tiene hechos todos sus lados.
+export function seriesCompletasDe(lista, item, modoBase) {
+  const trab = lista.filter((s) => !s.calent);
+  const indices = [...new Set(trab.map((s) => s.indice ?? 0))];
+  return indices.filter((f) => ladosFila(item, 't', f, modoBase)
+    .every((l) => trab.some((s) => (s.indice ?? 0) === f && (s.lado ?? null) === l))).length;
+}
+
 async function guardarSesion(s) {
   await db.guardar('sesiones', s);
   const i = E.sesiones.findIndex((x) => x.id === s.id);
@@ -240,8 +272,11 @@ function EntrenoActivo({ sesion }) {
   }, []);
 
   const seriesSesion = E.series.filter((s) => s.sesionId === sesion.id);
-  const hechasDe = (i) => seriesCompletas(seriesSesion.filter((s) => s.item === i && !s.calent),
-    E.ejercicioPorId.get(sesion.ejercicios[i]?.id)?.lados);
+  const hechasDe = (i) => {
+    const it = sesion.ejercicios[i];
+    return seriesCompletasDe(seriesSesion.filter((s) => s.item === i && !s.calent), it,
+      it?.ladosTodo ?? modoPorDefecto(E.ejercicioPorId.get(it?.id), sesion.id));
+  };
   // Abierto por defecto: el primer ejercicio que no está completo.
   const primeroPendiente = sesion.ejercicios.findIndex((x, i) => hechasDe(i) < x.series);
   const actual = abierto ?? (primeroPendiente === -1 ? null : primeroPendiente);
@@ -290,11 +325,22 @@ function EntrenoActivo({ sesion }) {
               alCompletar=${() => ponerAbierto(sesion.ejercicios.findIndex((x, j) => j > i && hechasDe(j) < x.series))}
               alAnadirSerie=${() => cambiarPlan((l) => { l[i].series++; return l; })}
               alAnadirAprox=${() => cambiarPlan((l) => { l[i].calent = (l[i].calent || 0) + 1; return l; })}
-              alQuitarFila=${(esAprox) => cambiarPlan((l) => {
+              alQuitarFila=${(esAprox, f) => cambiarPlan((l) => {
                 if (esAprox) l[i].calent = Math.max(0, (l[i].calent || 0) - 1);
                 else l[i].series = Math.max(1, l[i].series - 1);
+                // Los lados elegidos en las filas de debajo suben un puesto con ellas.
+                if (l[i].lados) {
+                  const t = esAprox ? 'a' : 't';
+                  const n = {};
+                  for (const [k, v] of Object.entries(l[i].lados)) {
+                    const fk = Number(k.slice(1));
+                    if (k[0] !== t || fk < f) n[k] = v; else if (fk > f) n[t + (fk - 1)] = v;
+                  }
+                  l[i].lados = n;
+                }
                 return l;
               })}
+              alLados=${(fn) => cambiarPlan((l) => { fn(l[i]); return l; })}
               alCambiar=${() => (seriesSesion.some((s) => s.item === i && !s.calent)
                 ? toast('Ya tienes series de este ejercicio. Para hacer otro, usa «Añadir ejercicio».', 3500)
                 : ponerHoja({ tipo: 'cambiar', i }))} />`
@@ -326,7 +372,10 @@ function EntrenoActivo({ sesion }) {
 
 // tipo 'a' = serie de aproximación (calent: no cuenta), 't' = serie de trabajo.
 // lado 'izq' | 'der' en ejercicios por lados; null en el resto.
-function TarjetaEjercicio({ sesion, item, i, ej, alMenu, alCambiar, alCompletar, alAnadirSerie, alAnadirAprox, alQuitarFila, alAgarre, alOpcion }) {
+// Última vez que se tocó el ✓ de cada fila (sesión|ejercicio|tipo|serie|lado).
+const TOQUES = new Map();
+
+function TarjetaEjercicio({ sesion, item, i, ej, alMenu, alCambiar, alCompletar, alAnadirSerie, alAnadirAprox, alQuitarFila, alAgarre, alOpcion, alLados }) {
   const [borrador, ponerBorrador] = useState({});
   const [filaMenu, ponerFilaMenu] = useState(null); // { tipo: 'a'|'t', f }
   // Agarre intercambiable (tríceps en polea): cada uno lleva su propia progresión.
@@ -338,7 +387,7 @@ function TarjetaEjercicio({ sesion, item, i, ej, alMenu, alCambiar, alCompletar,
   // Los entrenos apuntados después con pesos estándar no guían la progresión.
   const { previas, arranque, otroAgarre } = previasPara(ej.id, sesion, variante);
   const referencia = otroAgarre && variante
-    ? { peso: otroAgarre.peso, texto: `Primera vez con ${variante}: te propongo los ${L.formatoPeso(otroAgarre.peso)} de ${otroAgarre.variante}. Ajústalo si no te va.` }
+    ? { peso: otroAgarre.peso, texto: `Primera vez con ${variante}: te propongo los ${L.formatoPeso(otroAgarre.peso, ej)} de ${otroAgarre.variante}. Ajústalo si no te va.` }
     : null;
   const analisis = L.analizarEjercicio(ej, previas, { arranque: arranque || !!referencia, referencia });
   const ultima = analisis.ultima;
@@ -346,13 +395,23 @@ function TarjetaEjercicio({ sesion, item, i, ej, alMenu, alCambiar, alCompletar,
   const hechas = trabajo(mias);
   const rirObj = L.rirObjetivo(ej);
   const corporal = ej.tipo === 'corporal';
-  const LADOS = ej.lados ? ['izq', 'der'] : [null];
+  // Por lados o a la vez, fila a fila (ver MODOS_LADO).
+  const modoBase = item.ladosTodo ?? modoPorDefecto(ej, sesion.id);
+  const ladosDe = (tipo, f) => ladosFila(item, tipo, f, modoBase);
   const base = analisis.pesoSugerido ?? ej.pesoInicial ?? null;
 
   const buscar = (tipo, f, lado) => mias.find((s) => !!s.calent === (tipo === 'a') && s.indice === f && (s.lado ?? null) === lado);
-  const anterior = (f, lado) => (lado
-    ? ultima?.series.find((s) => s.indice === f && s.lado === lado)
-    : ultima?.series.filter((s) => !s.lado)[f]);
+  // La misma serie (número y lado) de la última vez. Las series viejas sin número van por orden.
+  // Si la última vez no la hiciste así (a la vez / por lados), vale la serie tal cual.
+  const deLado = (lado) => {
+    const todas = ultima?.series || [];
+    const suyas = todas.filter((s) => (s.lado ?? null) === lado);
+    return suyas.length ? suyas : todas;
+  };
+  const anterior = (f, lado) => {
+    const lista = deLado(lado);
+    return lista.some((s) => s.indice != null) ? lista.find((s) => s.indice === f) : lista[f];
+  };
 
   const sugerencia = (tipo, f, lado) => {
     if (tipo === 'a') {
@@ -360,12 +419,16 @@ function TarjetaEjercicio({ sesion, item, i, ej, alMenu, alCambiar, alCompletar,
       return { peso, reps: f === 0 ? 10 : 6, rir: null };
     }
     const previa = hechas.filter((s) => (s.lado ?? null) === lado && s.indice < f).sort((a, b) => b.indice - a.indice)[0];
+    // Peso: el de esta misma serie la última vez (si ese día hiciste menos series, el de
+    // la última que hiciste). Si hoy ya has cambiado el peso en una serie anterior, sigue
+    // el de hoy: has decidido cambiarlo. En arranque manda el peso de partida.
+    const igualQueAntes = (s) => s.peso === (arranque ? base : (anterior(s.indice, lado) ?? deLado(lado).at(-1))?.peso);
+    const pesoAntes = arranque ? base : (anterior(f, lado) ?? deLado(lado).at(-1))?.peso ?? base;
     // Con la rutina nueva, las reps de la anterior se ajustan al rango de ahora.
     const repsAntes = anterior(f, lado)?.reps ?? ej.repMin;
     return {
-      peso: previa?.peso ?? base ?? (corporal ? 0 : null),
-      reps: analisis.aviso?.tipo === 'subir' ? ej.repMin
-        : arranque ? Math.min(ej.repMax, Math.max(ej.repMin, repsAntes)) : repsAntes,
+      peso: (previa && !igualQueAntes(previa) ? previa.peso : pesoAntes) ?? previa?.peso ?? (corporal ? 0 : null),
+      reps: arranque ? Math.min(ej.repMax, Math.max(ej.repMin, repsAntes)) : repsAntes,
       rir: rirPorDefecto(rirObj),
     };
   };
@@ -377,7 +440,17 @@ function TarjetaEjercicio({ sesion, item, i, ej, alMenu, alCambiar, alCompletar,
 
   const marcar = async (tipo, f, lado) => {
     D.prepararAudio();
-    const hecha = buscar(tipo, f, lado);
+    // Doble toque en el ✓ (2 dic 2026: series guardadas dos veces). Mientras una fila se
+    // está guardando, o justo después, otro toque en ella no hace nada.
+    const k = `${sesion.id}|${i}|${tipo}|${f}|${lado || ''}`;
+    if (Date.now() - (TOQUES.get(k) || 0) < 800) return;
+    TOQUES.set(k, Date.now());
+    try { await marcarYa(tipo, f, lado); } finally { TOQUES.set(k, Date.now()); }
+  };
+  const marcarYa = async (tipo, f, lado) => {
+    // Se busca en lo guardado ahora mismo, no en lo que había al pintar la pantalla.
+    const hecha = E.series.find((s) => s.sesionId === sesion.id && s.item === i && s.ejercicioId === ej.id
+      && !!s.calent === (tipo === 'a') && s.indice === f && (s.lado ?? null) === lado);
     if (hecha) { // desmarcar: vuelve a ser editable
       await db.borrar('series', hecha.id);
       E.series = E.series.filter((s) => s.id !== hecha.id);
@@ -405,13 +478,13 @@ function TarjetaEjercicio({ sesion, item, i, ej, alMenu, alCambiar, alCompletar,
 
     if (tipo === 'a') { D.empezar(60); avisar(); return; }
     // Por lados: al acabar un lado se pasa al otro sin descanso; descansa al completar la serie.
-    const otro = lado && buscar('t', f, lado === 'izq' ? 'der' : 'izq');
-    if (!lado || otro) D.empezar(ej.descanso || 90);
+    const faltan = ladosDe('t', f).filter((l) => l !== lado && !buscar('t', f, l));
+    if (!faltan.length) D.empezar(ej.descanso || 90);
     if (mejorAntes > 0 && unaRM(peso, reps) > mejorAntes) toast(`Récord en ${ej.nombre.split(',')[0]}: ${n1(peso)} kg × ${reps}`, 3500);
     avisar();
-    if (seriesCompletas([...hechas, nueva], ej.lados) >= item.series) {
+    if (seriesCompletasDe([...hechas, nueva], item, modoBase) >= item.series) {
       // Ejercicio terminado: un sonido distinto al del descanso, para saberlo sin mirar.
-      if (seriesCompletas(hechas, ej.lados) < item.series && E.config.sonidoFinEjercicio !== false) D.finEjercicio();
+      if (seriesCompletasDe(hechas, item, modoBase) < item.series && E.config.sonidoFinEjercicio !== false) D.finEjercicio();
       setTimeout(alCompletar, 350);
     }
   };
@@ -432,10 +505,30 @@ function TarjetaEjercicio({ sesion, item, i, ej, alMenu, alCambiar, alCompletar,
       E.series = E.series.map((x) => (x.id === s.id ? nueva : x));
     }
     ponerBorrador({});
-    await alQuitarFila(esAprox);
+    await alQuitarFila(esAprox, f);
     ponerFilaMenu(null);
     avisar();
     toast(esAprox ? 'Aproximación quitada' : 'Serie quitada');
+  };
+
+  // Cambiar cómo se hace una fila (o todas): a la vez, izquierda y derecha, o un solo lado.
+  // Una fila con algo marcado no cambia: habría series de un lado que ya no existe.
+  const cambiarLados = async (tipo, f, modo, todas) => {
+    const marcadas = new Set(mias.map((s) => `${s.calent ? 'a' : 't'}${s.indice ?? 0}`));
+    if (!todas && marcadas.has(`${tipo}${f}`)) { toast('Desmarca antes lo que hiciste en esta fila'); return; }
+    await alLados((it) => {
+      if (todas) {
+        const fijas = {};
+        for (const k of marcadas) fijas[k] = modoFila(it, k[0], Number(k.slice(1)), modoBase);
+        it.ladosTodo = modo;
+        it.lados = fijas;
+      } else {
+        it.lados = { ...(it.lados || {}), [`${tipo}${f}`]: modo };
+      }
+    });
+    ponerBorrador({});
+    ponerFilaMenu(null);
+    toast(`${todas ? 'Todo el ejercicio' : tipo === 'a' ? 'Aproximación' : 'Serie'}: ${MODOS_LADO.find((m) => m.id === modo).corto.toLowerCase()}`);
   };
 
   const ultimoIndice = Math.max(-1, ...hechas.map((s) => s.indice ?? 0));
@@ -507,35 +600,55 @@ function TarjetaEjercicio({ sesion, item, i, ej, alMenu, alCambiar, alCompletar,
         onClick=${() => alAgarre(v === variante && !ej.maquinasDistintas ? null : v)}>${v}</button>`)}
     </div>`}
 
-    ${analisis.aviso && !faltaMaquina && html`<div class="sugerencia" style="margin-top:12px"><${Icono} n=${{ subir: 'subir', arranque: 'nota' }[analisis.aviso.tipo] || 'cambiar'} t=${18} g=${2.4} />${analisis.aviso.texto}</div>`}
+    ${analisis.aviso && !faltaMaquina && html`<div class="sugerencia" style="margin-top:12px"><${Icono} n=${{ subir: 'subir', arranque: 'nota' }[analisis.aviso.tipo] || 'cambiar'} t=${18} g=${2.4} /><div class="crece">${analisis.aviso.texto}
+      ${analisis.aviso.peso != null && html`<button class="boton suave chico" style="margin-top:8px" onClick=${() => filas.forEach((f) => ladosDe('t', f).forEach((lado) => {
+        if (!buscar('t', f, lado)) poner('t', f, lado, 'peso', n1(analisis.aviso.peso));
+      }))}>Poner ${L.formatoPeso(analisis.aviso.peso, ej)}</button>`}</div></div>`}
     ${ej.aviso && html`<div class="aviso" style="margin-top:8px"><${Icono} n="aviso" t=${17} g=${2} />${ej.aviso}</div>`}
 
     ${!faltaMaquina && html`<div class="series">
       <div class="fila-serie cabeza"><span>Serie</span><span>Anterior</span><span>${corporal ? '+Kg' : 'Kg'}</span><span>${ej.segundos ? 'Seg' : 'Reps'}</span><span>RIR</span><span></span></div>
-      ${aproxs.map((f) => LADOS.map((lado) => fila('a', f, lado)))}
-      ${filas.map((f) => LADOS.map((lado) => fila('t', f, lado)))}
+      ${aproxs.map((f) => ladosDe('a', f).map((lado) => fila('a', f, lado)))}
+      ${filas.map((f) => ladosDe('t', f).map((lado) => fila('t', f, lado)))}
     </div>
     <div class="dos-botones" style="margin-top:8px">
       <button class="anadir-serie" style="margin-top:0" onClick=${alAnadirSerie}>+ Serie</button>
       <button class="anadir-serie" style="margin-top:0" onClick=${alAnadirAprox}>+ Aproximación</button>
     </div>
-    ${hechas.length === 0 && html`<p class="t3 peq" style="margin:8px 0 0;text-align:center">Toca el número de una serie para quitarla.</p>`}`}
+    ${hechas.length === 0 && html`<p class="t3 peq" style="margin:8px 0 0;text-align:center">Toca el número de una serie para hacerla por lados o quitarla.</p>`}`}
 
     ${filaMenu && html`<${HojaFila} ej=${ej} tipo=${filaMenu.tipo} f=${filaMenu.f}
       hechas=${mias.filter((s) => !!s.calent === (filaMenu.tipo === 'a') && (s.indice ?? 0) === filaMenu.f)}
       ultima=${filaMenu.tipo === 't' && item.series <= 1}
+      modo=${modoFila(item, filaMenu.tipo, filaMenu.f, modoBase)}
+      alLados=${(modo, todas) => cambiarLados(filaMenu.tipo, filaMenu.f, modo, todas)}
       alQuitar=${() => quitarFila(filaMenu.tipo, filaMenu.f)} alCerrar=${() => ponerFilaMenu(null)} />`}
   </div>`;
 }
 
-// Lo que se puede hacer con una fila de series durante el entreno: de momento, quitarla.
-// Dice antes qué se borra, porque una serie marcada ya está guardada.
-function HojaFila({ ej, tipo, f, hechas, ultima, alQuitar, alCerrar }) {
+// Lo que se puede hacer con una fila de series durante el entreno: hacerla a la vez o por
+// lados (esta fila o todo el ejercicio) y quitarla. Dice antes qué se borra, porque una
+// serie marcada ya está guardada.
+function HojaFila({ ej, tipo, f, hechas, ultima, modo, alLados, alQuitar, alCerrar }) {
   const esAprox = tipo === 'a';
   const nombre = esAprox ? `Aproximación ${f + 1}` : `Serie ${f + 1}`;
+  const [todas, ponerTodas] = useState(false);
   return html`<${Hoja} titulo=${nombre} alCerrar=${alCerrar}>
     <div class="pila">
       <p class="t2">${ej.nombre}</p>
+      <div>
+        <div style="font-weight:600;margin-bottom:8px">Cómo la haces</div>
+        <div class="chips" style="padding:0;margin:0;flex-wrap:wrap">
+          ${MODOS_LADO.map((m) => html`<button class=${`chip ${m.id === modo && !todas ? 'activo' : ''}`} key=${m.id}
+            onClick=${() => alLados(m.id, todas)}>${m.corto}</button>`)}
+        </div>
+        ${hechas.length > 0 && !todas && html`<p class="t3 peq" style="margin:8px 0 0">Para cambiar esta, desmarca antes lo que hiciste en ella.</p>`}
+        <div class="fila-f" style="margin-top:12px">
+          <div class="crece"><div style="font-weight:600">En todas las series de este ejercicio</div>
+            <div class="t2 peq">Aproximaciones incluidas; las que ya marcaste se quedan como están.</div></div>
+          <${Interruptor} etiqueta="En todas las series de este ejercicio" valor=${todas} alCambiar=${ponerTodas} />
+        </div>
+      </div>
       ${hechas.length > 0
         ? html`<p class="t2 peq">Se borra lo que marcaste: ${hechas.map((s) => `${s.lado ? (s.lado === 'izq' ? 'izq ' : 'der ') : ''}${n1(s.peso)} kg × ${s.reps}`).join(' · ')}.</p>`
         : html`<p class="t2 peq">Esta ${esAprox ? 'aproximación' : 'serie'} está vacía.</p>`}
