@@ -147,64 +147,14 @@ const PESOS_AIDA = {
   'triceps-sobre-cabeza': 9, 'curl-predicador': 12.2,
   // Pierna 2
   'prensa-45': 30, 'extension-cuadriceps': 22.7, 'curl-femoral-tumbado': 13.7, 'gemelo-de-pie': 22.7,
+  // Desde el 12 dic (la semana de tres días): la prensa de palanca no la ha hecho nunca y los
+  // de multipower son nuevos: sin peso, lo pone ella el primer día.
+  'prensa-45-palanca': null, 'peso-muerto-rumano-multipower': null, 'press-banca-multipower': null, 'sentadilla-multipower-pies': null,
   // Fuera de la rutina
   'hiperextensiones': 0, 'extension-cadera': null, 'prensa': null,
 };
 
 export const PESOS_INICIALES = QUIEN.id === 'aida' ? PESOS_AIDA : PESOS_ROCIO;
-
-// La rutina de Aida (la de Rocío del 15-19 sep, que ella sigue), en rotación continua. Cada ejercicio usa su rango, RIR,
-// descanso e incremento del catálogo; si en una sesión lleva otros, van en su línea y
-// mandan solo en esa sesión. `desde` + `pesoInicial`: vuelve a arrancar con ese peso,
-// sin mirar lo hecho antes de esa fecha (el crunch de Pierna 2, que iba sobrado a 35 kg).
-const RUTINA_AIDA = {
-  T1: {
-    nombre: 'Torso 1',
-    ejercicios: [
-      { id: 'jalon-prono', series: 3 },
-      { id: 'remo-sentado', series: 3 },
-      { id: 'press-pecho-maquina', series: 3 },
-      { id: 'press-hombro-maquina', series: 3 },
-      { id: 'triceps-polea', series: 3 },
-      { id: 'curl-biceps-maquina', series: 2 },
-    ],
-  },
-  P1: {
-    nombre: 'Pierna 1', nota: 'Dominante de cadera',
-    ejercicios: [
-      { id: 'hip-thrust', series: 4 },
-      { id: 'glute-kick-bioarc', series: 3 },
-      { id: 'curl-femoral-sentado', series: 3 },
-      { id: 'abductores', series: 2 },
-      { id: 'aductores', series: 2 },
-      { id: 'crunch-maquina', series: 3 },
-    ],
-  },
-  T2: {
-    nombre: 'Torso 2',
-    ejercicios: [
-      { id: 'jalon-neutro', series: 3 },
-      { id: 'remo-maquina', series: 3 },
-      { id: 'deltoides-posterior', series: 3 },
-      { id: 'elev-laterales', series: 3 },
-      { id: 'triceps-sobre-cabeza', series: 3 },
-      { id: 'curl-predicador', series: 2 },
-    ],
-  },
-  P2: {
-    nombre: 'Pierna 2', nota: 'Dominante de rodilla',
-    // 19 sep: prensa de 45° con discos (tantear), fuera el hip thrust (solo en Pierna 1),
-    // entran los abductores y el crunch arranca de nuevo en 60 kg.
-    ejercicios: [
-      { id: 'prensa-45', series: 4 },
-      { id: 'extension-cuadriceps', series: 3 },
-      { id: 'curl-femoral-tumbado', series: 3 },
-      { id: 'abductores', series: 2 },
-      { id: 'gemelo-de-pie', series: 3 },
-      { id: 'crunch-maquina', series: 3, pesoInicial: 60, desde: '2026-09-19' },
-    ],
-  },
-};
 
 // La de Rocío desde el 11 dic 2026: una semana fija de tres días (Pierna → Torso → Mixto)
 // que se repite siempre igual, para entrenar unos 2,5 días a la semana. Sustituye a la
@@ -257,11 +207,18 @@ const RUTINA_ROCIO = {
   },
 };
 
+// Aida, desde el 12 dic, hace la misma semana de tres días que Rocío (mismos ejercicios,
+// orden, series, reps y RIR) pero con SUS pesos: sin los pesos de partida de Rocío ni sus
+// tres correcciones. Le sale el peso de la última vez que lo hizo ella; si nunca lo ha
+// hecho, el de PESOS_AIDA (o vacío). Su rotación de cuatro se queda en su historial.
+const RUTINA_AIDA = Object.fromEntries(Object.entries(RUTINA_ROCIO).map(([k, d]) =>
+  [k, { ...d, ejercicios: d.ejercicios.map(({ pesoInicial, desde, ...e }) => e) }]));
+
 export const RUTINA = QUIEN.id === 'aida' ? RUTINA_AIDA : RUTINA_ROCIO;
 
-// Aida sigue con la rotación de cuatro; Rocío, desde el 11 dic, con la semana de tres días.
+// Las dos con la semana de tres días (Rocío desde el 11 dic, Aida desde el 12).
 // Es una rotación: si una semana solo entrenas dos días, la siguiente sigue por el que falta.
-export const ORDEN_SESIONES = QUIEN.id === 'aida' ? ['T1', 'P1', 'T2', 'P2'] : ['D1', 'D2', 'D3'];
+export const ORDEN_SESIONES = ['D1', 'D2', 'D3'];
 
 // La rutina anterior (A → B → C → D, hasta el 14 sep 2026). Sus entrenos se quedan como
 // estaban; para la rotación, cada una cuenta como la sesión nueva que la sustituye.

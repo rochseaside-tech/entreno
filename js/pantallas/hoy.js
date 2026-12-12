@@ -156,7 +156,7 @@ function TarjetaSemana({ hoy }) {
   const LETRAS = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
   return html`<div class="tarjeta">
     <div class="fila-f" style="justify-content:space-between;margin-bottom:10px">
-      <b style="font-size:15.5px;font-weight:650">Esta semana</b><span class="t3 peq">${hechas} de 4 sesiones</span>
+      <b style="font-size:15.5px;font-weight:650">Esta semana</b><span class="t3 peq">${hechas} de ${E.rutina ? Object.keys(E.rutina).length : 3} sesiones</span>
     </div>
     <div class="semana">
       ${dias.map((d, i) => html`<div class=${`${conSesion.has(d) ? 'si' : ''} ${d === hoy ? 'hoy' : ''}`}>

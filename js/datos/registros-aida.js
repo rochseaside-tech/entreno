@@ -119,4 +119,17 @@ export const REGISTROS_PENDIENTES = [
   },
 ];
 
-export const CAMBIOS_PENDIENTES = [];
+export const CAMBIOS_PENDIENTES = [
+  {
+    // 12 dic: la misma semana de tres días que Rocío (Pierna → Torso → Mixto) en lugar de la
+    // rotación de cuatro. Sus entrenos y sus pesos se quedan; sus ajustes a mano, también.
+    id: 'rutina-tres-dias-2026-12-12',
+    rutina: true,
+    limpiar: false,
+  },
+  {
+    // 12 dic: por si un doble toque en el ✓ guardó alguna serie dos veces (el fallo del 2 dic).
+    id: 'series-duplicadas-2026-12-12',
+    quitarDuplicadas: true,
+  },
+];
